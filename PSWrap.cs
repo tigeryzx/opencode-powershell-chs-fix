@@ -35,7 +35,15 @@ class PSWrap
         }
         string cmd = sb.ToString();
 
-        string full = "$ProgressPreference='SilentlyContinue'; " + cmd;
+        string full = "$ProgressPreference='SilentlyContinue';" +
+            "$OutputEncoding=[System.Text.UTF8Encoding]::new();" +
+            "$PSDefaultParameterValues['Get-Content:Encoding']='UTF8';" +
+            "$PSDefaultParameterValues['Set-Content:Encoding']='UTF8';" +
+            "$PSDefaultParameterValues['Add-Content:Encoding']='UTF8';" +
+            "$PSDefaultParameterValues['Out-File:Encoding']='UTF8';" +
+            "$PSDefaultParameterValues['Import-Csv:Encoding']='UTF8';" +
+            "$PSDefaultParameterValues['Export-Csv:Encoding']='UTF8';" +
+            " " + cmd;
         string encoded = Convert.ToBase64String(Encoding.Unicode.GetBytes(full));
         return RunShell(ps, "-NoLogo -NoProfile -NonInteractive -EncodedCommand " + encoded);
     }

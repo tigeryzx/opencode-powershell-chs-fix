@@ -15,8 +15,11 @@
 1. 文件名 `pwsh` 让 opencode 识别为 PowerShell，按 `-Command` 参数调用它；
 2. 把命令用 `-EncodedCommand`（UTF-16LE + base64）交给系统 PowerShell 执行，彻底绕开命令行引号与编码问题；
 3. 启动时先把控制台切到 UTF-8（`Console.OutputEncoding = Encoding.UTF8`），子进程输出即为 UTF-8，opencode 正常解析；
-4. 命令前注入 `$ProgressPreference='SilentlyContinue'`，抑制 PowerShell 5.1 的 CLIXML 进度噪音；
-5. 无参数启动时（opencode 交互式终端）自动进入交互模式，转发给系统 PowerShell。
+4. 命令前注入初始化代码，一次性修复 PS 5.1 的三个中文编码缺陷：
+   - `$ProgressPreference='SilentlyContinue'`：抑制 PS 5.1 的 CLIXML 进度噪音；
+   - `$OutputEncoding=[System.Text.UTF8Encoding]::new()`：管道传给原生程序（python/git 等）的中文改用 UTF-8 编码，避免默认 US-ASCII 把中文变成 `?`；
+   - `$PSDefaultParameterValues`（Get-Content / Set-Content / Add-Content / Out-File / Import-Csv / Export-Csv 默认 `-Encoding UTF8`）：PS 5.1 的文件读写默认 ANSI（GBK/936），读 UTF-8 文件或写含中文内容会乱码，统一强制 UTF-8；
+5. 无参数启动时（opencode 交互式终端）自动进入交互模式，转发给系统 PowerShell（交互模式不注入初始化代码，需手动执行 `Get-Content -Encoding UTF8`）。
 
 ## 三、所需材料
 
@@ -29,6 +32,9 @@
 材料已按 `.config/opencode/bin` 的部署形态整理好。
 
 ## 四、部署步骤
+
+> **关键约束**：代理文件名必须是 `pwsh.exe` 或 `powershell.exe`。
+> opencode 依据**可执行文件的名字**判断它是否为 PowerShell：只有 basename 是 `pwsh` 或 `powershell`（不带扩展名）时，opencode 才会用 `-NoLogo -NoProfile -NonInteractive -Command <命令>` 的方式调用；换成其它名字（如 `pwsh2.exe`）会被当成通用 shell，改用 stdin 交互调用，代理收不到 `-Command`，会退回交互模式、命令无法执行。
 
 ### 1. 复制文件
 
@@ -102,13 +108,15 @@ Write-Output "中文测试：你好，世界"
 & "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /optimize /out:pwsh.exe PSWrap.cs
 ```
 
-> 更新已部署的 exe 时建议用**新文件名**（如 `pwsh2.exe`）并同步修改配置，避免覆盖正在运行中的文件报「文件被占用」。
+> 更新已部署的 exe 时，先**退出 opencode** 再覆盖 `pwsh.exe` 即可（文件名不能改，见上文「关键约束」；如需先验证新版本，可先编译成临时名测试，通过后再改回 `pwsh.exe`）。
 
 ## 八、常见问题
 
 | 现象 | 处理 |
 | --- | --- |
+| `Get-Content` 读 UTF-8 文件乱码 | 代理已注入 `$PSDefaultParameterValues` 默认 `-Encoding UTF8`；若文件是 GBK 编码，手动加 `-Encoding Default` |
+| 管道传给原生程序的中文变 `?` | 代理已注入 `$OutputEncoding` 为 UTF-8；PS 5.1 会带 BOM，个别对 BOM 敏感的工具可去掉前缀 |
 | 首次运行报 `EPERM` | Windows Defender 对新 exe 的实时扫描，稍候重试或复制一份再运行 |
-| 覆盖 `pwsh.exe` 报文件被占用 | 该文件正被 opencode 使用，改用新文件名再改配置 |
+| 覆盖 `pwsh.exe` 报文件被占用 | 该文件正被 opencode 使用，先退出 opencode 再覆盖；文件名不可改 |
 | opencode 交互式终端 | 代理无参数时自动进入交互模式，可正常使用 |
 | 其它程序/直接 PowerShell 受影响？ | 不会。`shell` 只在 opencode 配置中生效 |
